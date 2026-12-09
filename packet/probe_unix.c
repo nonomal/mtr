@@ -563,7 +563,19 @@ void send_probe(
     char packet[PACKET_BUFFER_SIZE];
     struct probe_t *probe;
     int trytimes;
-    int packet_size;
+    int packet_size = 0;
+
+    /*
+       For TCP and SCTP the source port is taken from the probe counter,
+       so local-port sets where that counter starts.  This keeps the
+       source ports of concurrent mtr processes apart.
+     */
+    if (param->local_port && !net_state->platform.next_sequence_seeded &&
+        (param->protocol == IPPROTO_TCP ||
+         param->protocol == IPPROTO_SCTP)) {
+        net_state->platform.next_sequence = param->local_port;
+        net_state->platform.next_sequence_seeded = true;
+    }
 
     probe = alloc_probe(net_state, param->command_token);
     if (probe == NULL) {
@@ -821,7 +833,8 @@ void receive_replies_from_recv_socket(
                     packet, packet_length, &timestamp);
         } else if (icmp_hostunreach_received) {
             /* handle packet based on send socket protocol */
-            int proto, length = sizeof(int);
+            int proto;
+            socklen_t length = sizeof(proto);
 
             if (getsockopt(socket, SOL_SOCKET, SO_PROTOCOL, &proto, &length) < 0) {
                 error(EXIT_FAILURE, errno, "getsockopt SO_PROTOCOL error");
@@ -855,7 +868,7 @@ void receive_replies_from_probe_socket(
     int probe_socket;
     struct timeval zero_time;
     int err;
-    int err_length = sizeof(int);
+    socklen_t err_length = sizeof(err);
     fd_set write_set;
 
     probe_socket = probe->platform.socket;
